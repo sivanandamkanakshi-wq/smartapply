@@ -3,6 +3,8 @@ const apiTokenInput = document.getElementById('apiToken');
 const saveBtn = document.getElementById('saveBtn');
 const fillBtn = document.getElementById('fillBtn');
 const statusEl = document.getElementById('status');
+const pageUsernameInput = document.getElementById('pageUsername');
+const pagePasswordInput = document.getElementById('pagePassword');
 const DEFAULT_API_BASE_URL = 'https://smartapply-ukuh.onrender.com';
 
 function showStatus(message, isError) {
@@ -10,25 +12,54 @@ function showStatus(message, isError) {
   statusEl.className = isError ? 'err' : 'ok';
 }
 
+function normalizeApiBaseUrl(value) {
+  const url = new URL(value.trim());
+  const isLocalHttp = url.protocol === 'http:' &&
+    (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+  if ((url.protocol !== 'https:' && !isLocalHttp) ||
+      (url.origin !== DEFAULT_API_BASE_URL && !isLocalHttp) ||
+      url.username || url.password || url.search || url.hash) {
+    throw new Error(`Use ${DEFAULT_API_BASE_URL} as the website URL. Paste the connection token in the separate token field.`);
+  }
+  return url.origin;
+}
+
 // Load saved values when popup opens
 chrome.storage.sync.get(['apiBaseUrl', 'apiToken'], (data) => {
-  apiBaseUrlInput.value = data.apiBaseUrl || DEFAULT_API_BASE_URL;
+  if (chrome.runtime.lastError) {
+    showStatus('Could not load your saved connection. Check Chrome storage permissions.', true);
+    return;
+  }
+
+  let apiBaseUrl = DEFAULT_API_BASE_URL;
+  let correctedSavedUrl = false;
+  if (data.apiBaseUrl) {
+    try {
+      apiBaseUrl = normalizeApiBaseUrl(data.apiBaseUrl);
+    } catch {
+      correctedSavedUrl = true;
+    }
+  }
+
+  apiBaseUrlInput.value = apiBaseUrl;
   apiTokenInput.value = data.apiToken || '';
+  if (correctedSavedUrl) {
+    chrome.storage.sync.set({ apiBaseUrl }, () => {
+      if (chrome.runtime.lastError) {
+        showStatus('The saved website URL was incorrect. Enter the official URL and save the connection.', true);
+        return;
+      }
+      showStatus('Corrected the website URL. Your saved connection token was kept.', false);
+    });
+  }
 });
 
 saveBtn.addEventListener('click', () => {
   let apiBaseUrl;
   try {
-    const url = new URL(apiBaseUrlInput.value.trim());
-    const isLocalHttp = url.protocol === 'http:' &&
-      (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
-    if ((url.protocol !== 'https:' && !isLocalHttp) ||
-        url.username || url.password || url.search || url.hash) {
-      throw new Error();
-    }
-    apiBaseUrl = url.origin;
-  } catch {
-    showStatus('Enter a valid HTTPS SmartApply server URL (localhost is allowed for development).', true);
+    apiBaseUrl = normalizeApiBaseUrl(apiBaseUrlInput.value);
+  } catch (error) {
+    showStatus(error.message, true);
     return;
   }
 
@@ -55,6 +86,13 @@ fillBtn.addEventListener('click', async () => {
     return;
   }
 
+  const credentials = {
+    username: pageUsernameInput.value.trim(),
+    password: pagePasswordInput.value,
+  };
+  pageUsernameInput.value = '';
+  pagePasswordInput.value = '';
+
   try {
     // Explicitly (re)inject the content script into this tab first — this
     // makes Auto Fill work even on tabs that were open before the
@@ -68,13 +106,18 @@ fillBtn.addEventListener('click', async () => {
     return;
   }
 
-  chrome.tabs.sendMessage(tab.id, { type: 'SMARTAPPLY_FILL' }, (response) => {
+  chrome.tabs.sendMessage(tab.id, { type: 'SMARTAPPLY_FILL', credentials }, (response) => {
     if (chrome.runtime.lastError) {
       showStatus('Could not reach this page. Try refreshing it.', true);
       return;
     }
     if (response && response.ok) {
-      showStatus(`Filled ${response.filledCount} field(s).`, false);
+      showStatus(
+        response.filledCount
+          ? `Filled ${response.filledCount} blank field(s). Nothing was submitted.`
+          : 'No blank supported fields were found. Nothing was submitted.',
+        false
+      );
     } else {
       showStatus((response && response.error) || 'Something went wrong.', true);
     }

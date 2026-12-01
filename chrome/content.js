@@ -9,7 +9,9 @@ const FIELD_RULES = [
   { key: 'full_name', patterns: ['full name', 'fullname', 'full_name', 'your name', 'candidate name'] },
   { key: 'first_name', patterns: ['first name', 'firstname', 'fname', 'given name'] },
   { key: 'last_name', patterns: ['last name', 'lastname', 'lname', 'surname', 'family name'] },
+  { key: 'username', patterns: ['username', 'user name', 'user id', 'login id'] },
   { key: 'email', patterns: ['email', 'e-mail'] },
+  { key: 'password', patterns: ['password'] },
   { key: 'alt_email', patterns: ['alternate email', 'secondary email'] },
   { key: 'mobile_number', patterns: ['mobile', 'phone', 'contact number', 'cell'] },
   { key: 'alt_mobile_number', patterns: ['alternate mobile', 'alternate phone', 'secondary phone'] },
@@ -85,6 +87,7 @@ function buildProfileValueMap(profile) {
     full_name: profile.full_name || '',
     first_name: parts[0] || '',
     last_name: parts.length > 1 ? parts.slice(1).join(' ') : '',
+    username: profile.username || profile.email || '',
     email: profile.email || '',
     alt_email: profile.alt_email || '',
     mobile_number: profile.mobile_number || '',
@@ -107,6 +110,7 @@ function buildProfileValueMap(profile) {
     exp_job_role: profile.exp_job_role || '',
     exp_company_name: profile.exp_company_name || '',
     exp_total_experience: profile.exp_total_experience || '',
+    password: '',
   };
 }
 
@@ -127,7 +131,7 @@ async function fetchProfile() {
 }
 
 function fillFormFields(valueMap) {
-  const fields = document.querySelectorAll('input[type="text"], input[type="email"], input[type="tel"], input:not([type]), input[type="date"], textarea, select');
+  const fields = document.querySelectorAll('input[type="text"], input[type="email"], input[type="tel"], input[type="password"], input:not([type]), input[type="date"], textarea, select');
   let filledCount = 0;
 
   fields.forEach((field) => {
@@ -168,6 +172,9 @@ if (!window.__smartApplyListenerRegistered) {
       try {
         const profile = await fetchProfile();
         const valueMap = buildProfileValueMap(profile);
+        const credentials = message.credentials || {};
+        valueMap.username = credentials.username || valueMap.username;
+        valueMap.password = credentials.password || '';
         const filledCount = fillFormFields(valueMap);
         sendResponse({ ok: true, filledCount });
       } catch (err) {

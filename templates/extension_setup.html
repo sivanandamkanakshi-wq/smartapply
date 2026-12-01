@@ -88,7 +88,7 @@
 
   <section class="s-card">
     <h2>Your Personal API Token</h2>
-    <p class="desc">Paste this into the extension's popup so it can securely fetch your profile data. Keep it private — anyone with this token can read your profile.</p>
+    <p class="desc">Your website URL and API token are different values. In the popup, use <code>https://smartapply-ukuh.onrender.com</code> as the website URL, then paste only the token below into the Connection token field. Keep the token private — anyone with it can read your profile.</p>
     <div class="token-row">
       <div class="token-box" id="tokenBox">{{ token }}</div>
       <button type="button" class="btn-copy" id="copyTokenBtn">
@@ -105,12 +105,12 @@
   <section class="s-card">
     <h2>Setup Instructions</h2>
     <ol class="steps">
-      <li>Download the extension folder from SmartApply (provided separately) and unzip it somewhere permanent.</li>
+      <li>Extract the SmartApply extension ZIP you received into a permanent folder.</li>
       <li>Open Chrome and go to <code>chrome://extensions</code></li>
       <li>Turn on <b>Developer mode</b> (top-right toggle)</li>
       <li>Click <b>Load unpacked</b> and select the unzipped extension folder</li>
-      <li>Click the SmartApply icon in your Chrome toolbar, enter your deployed HTTPS server URL and paste the API token above, then click <b>Save Token</b></li>
-      <li>Open a job application form, click the SmartApply icon, choose <b>Auto Fill This Page</b>, and review every filled field before submitting</li>
+      <li>Click the SmartApply icon. Keep <code>https://smartapply-ukuh.onrender.com</code> in the website URL field, paste only the token above into Connection token, then click <b>Save connection</b>.</li>
+      <li>Open a job application form, click the SmartApply icon, choose <b>Auto Fill This Page</b>, and review every filled field. SmartApply fills blank fields only and never submits the form.</li>
     </ol>
   </section>
 </div>
@@ -119,15 +119,18 @@
   const copyBtn = document.getElementById('copyTokenBtn');
   const copyLabel = document.getElementById('copyTokenLabel');
   const tokenBox = document.getElementById('tokenBox');
-  copyBtn.addEventListener('click', () => {
-    navigator.clipboard.writeText(tokenBox.textContent.trim()).then(() => {
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(tokenBox.textContent.trim());
       copyBtn.classList.add('copied');
       copyLabel.textContent = 'Copied!';
       setTimeout(() => {
         copyBtn.classList.remove('copied');
         copyLabel.textContent = 'Copy';
       }, 2000);
-    });
+    } catch {
+      copyLabel.textContent = 'Copy manually';
+    }
   });
 </script>
 
