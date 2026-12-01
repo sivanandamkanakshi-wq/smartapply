@@ -22,27 +22,42 @@ SETUP:
    this key, or generate a new one, you will not be able to decrypt
    any Aadhaar/PAN/security-answer data already saved with the old key.
 
-4. Save this file as features/encryption.py
+4. For Render, configure ENCRYPTION_SECRET as a persistent generated secret.
+   The application derives a Fernet key from it when ENCRYPTION_KEY is absent.
 
 5. In app.py, add near your other imports:
        from features.encryption import encrypt_field, decrypt_field
 """
 
+import base64
+import hashlib
 import os
 from cryptography.fernet import Fernet, InvalidToken
 
-_ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "").strip()
-_fernet = Fernet(_ENCRYPTION_KEY.encode()) if _ENCRYPTION_KEY else None
+
+def _build_fernet(encryption_key, encryption_secret):
+    if encryption_key:
+        return Fernet(encryption_key.encode())
+    if not encryption_secret:
+        return None
+    derived_key = base64.urlsafe_b64encode(
+        hashlib.sha256(encryption_secret.encode()).digest()
+    )
+    return Fernet(derived_key)
+
+
+_fernet = _build_fernet(
+    os.getenv("ENCRYPTION_KEY", "").strip(),
+    os.getenv("ENCRYPTION_SECRET", "").strip(),
+)
 
 
 def encrypt_field(value):
-    """Encrypts a string before saving to the database. Returns the
-    original value unchanged if no ENCRYPTION_KEY is configured, or if
-    the value is empty — so the app keeps working even before setup."""
+    """Encrypt a string before saving it. Leave empty values unchanged."""
     if not value:
         return value
     if not _fernet:
-        print("[ENCRYPTION WARNING] ENCRYPTION_KEY not set — storing field unencrypted.")
+        print("[ENCRYPTION WARNING] No encryption secret configured — storing field unencrypted.")
         return value
     return _fernet.encrypt(value.encode()).decode()
 
