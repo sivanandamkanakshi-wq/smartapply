@@ -4,6 +4,13 @@ import sqlite3
 import app as smartapply_app
 
 
+def post_login(client, data):
+    client.get("/login")
+    with client.session_transaction() as session:
+        data = {**data, "csrf_token": session["csrf_token"]}
+    return client.post("/login", data=data, follow_redirects=True)
+
+
 def test_send_sms_otp_returns_false_when_no_provider_is_configured(monkeypatch):
     monkeypatch.delenv("OTP_DEMO_MODE", raising=False)
     monkeypatch.delenv("TWILIO_ACCOUNT_SID", raising=False)
@@ -14,7 +21,7 @@ def test_send_sms_otp_returns_false_when_no_provider_is_configured(monkeypatch):
     assert smartapply_app.send_sms_otp("+919999999999", "123456") is False
 
 
-def test_login_sends_otp_when_mobile_is_registered(monkeypatch, tmp_path):
+def test_login_succeeds_for_registered_user(monkeypatch, tmp_path):
     db_path = tmp_path / "smartapply.db"
     monkeypatch.setattr(smartapply_app, "app", smartapply_app.app)
     monkeypatch.setattr(smartapply_app.app, "config", {**smartapply_app.app.config, "DATABASE_PATH": str(db_path)})
@@ -29,25 +36,12 @@ def test_login_sends_otp_when_mobile_is_registered(monkeypatch, tmp_path):
     conn.commit()
     conn.close()
 
-    sent = {}
-
-    def fake_send_sms_otp(mobile_number, otp_code):
-        sent["mobile_number"] = mobile_number
-        sent["otp_code"] = otp_code
-        return True
-
-    monkeypatch.setattr(smartapply_app, "send_sms_otp", fake_send_sms_otp)
-
     client = smartapply_app.app.test_client()
-    response = client.post(
-        "/login",
-        data={"email": "user@example.com", "password": "pass123"},
-        follow_redirects=True,
-    )
+    response = post_login(client, {"email": "user@example.com", "password": "pass123"})
 
     assert response.status_code == 200
-    assert sent["mobile_number"] == "+919999999999"
-    assert len(sent["otp_code"]) == 6
+    with client.session_transaction() as session:
+        assert session["user_id"] == 1
 
 
 def test_send_sms_otp_accepts_normalized_indian_mobile_number(monkeypatch):
@@ -66,7 +60,7 @@ def test_send_sms_otp_accepts_normalized_indian_mobile_number(monkeypatch):
     assert smartapply_app.send_sms_otp("+919999999999", "123456") is True
 
 
-def test_login_falls_back_to_email_when_sms_fails(monkeypatch, tmp_path):
+def test_login_does_not_depend_on_otp_delivery(monkeypatch, tmp_path):
     db_path = tmp_path / "smartapply.db"
     monkeypatch.setattr(smartapply_app, "app", smartapply_app.app)
     monkeypatch.setattr(smartapply_app.app, "config", {**smartapply_app.app.config, "DATABASE_PATH": str(db_path)})
@@ -81,18 +75,17 @@ def test_login_falls_back_to_email_when_sms_fails(monkeypatch, tmp_path):
     conn.commit()
     conn.close()
 
-    monkeypatch.setattr(smartapply_app, "send_sms_otp", lambda *args, **kwargs: False)
-    monkeypatch.setattr(smartapply_app, "send_email_otp", lambda *args, **kwargs: True)
+    def unexpected_otp_delivery(*args, **kwargs):
+        raise AssertionError("Password login should not send an OTP.")
 
+    monkeypatch.setattr(smartapply_app, "send_sms_otp", unexpected_otp_delivery)
+    monkeypatch.setattr(smartapply_app, "send_email_otp", unexpected_otp_delivery)
     client = smartapply_app.app.test_client()
-    response = client.post(
-        "/login",
-        data={"email": "user@example.com", "password": "pass123"},
-        follow_redirects=True,
-    )
+    response = post_login(client, {"email": "user@example.com", "password": "pass123"})
 
     assert response.status_code == 200
-    assert b"SMS delivery failed" in response.data
+    with client.session_transaction() as session:
+        assert session["user_id"] == 1
 
 
 def test_demo_mode_allows_otp_delivery_without_provider_credentials(monkeypatch):
